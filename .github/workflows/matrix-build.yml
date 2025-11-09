@@ -1,0 +1,131 @@
+name: Matrix Build with Artifacts
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  matrix-build:
+    name: Build on ${{ matrix.os }} with Node ${{ matrix.node-version }}
+    runs-on: ${{ matrix.os }}
+    
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node-version: [18, 20]
+        include:
+          - os: ubuntu-latest
+            node-version: 16
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      
+      - name: matrix-3bb22d8
+        run: |
+          echo "Building for OS: ${{ matrix.os }}"
+          echo "Node version: ${{ matrix.node-version }}"
+          echo "Matrix configuration: ${{ matrix.os }}-node${{ matrix.node-version }}"
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      
+      - name: Display system information
+        run: |
+          echo "Operating System: ${{ runner.os }}"
+          node --version
+          npm --version
+      
+      - name: Create build directory
+        run: mkdir -p build
+        shell: bash
+      
+      - name: Generate build artifact
+        run: |
+          cat << EOF > build/build-info.json
+          {
+            "os": "${{ matrix.os }}",
+            "node_version": "${{ matrix.node-version }}",
+            "build_time": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")",
+            "runner_os": "${{ runner.os }}",
+            "github_sha": "${{ github.sha }}",
+            "workflow_run": "${{ github.run_number }}"
+          }
+          EOF
+          
+          echo "Build completed successfully for ${{ matrix.os }} with Node ${{ matrix.node-version }}" > build/output.txt
+          echo "Build timestamp: $(date)" >> build/output.txt
+          echo "Runner: ${{ runner.os }}" >> build/output.txt
+        shell: bash
+      
+      - name: Create sample application
+        run: |
+          cat << 'EOF' > build/app.js
+          const fs = require('fs');
+          const buildInfo = JSON.parse(fs.readFileSync('build-info.json', 'utf8'));
+          console.log('Build Information:');
+          console.log(`OS: ${buildInfo.os}`);
+          console.log(`Node Version: ${buildInfo.node_version}`);
+          console.log(`Build Time: ${buildInfo.build_time}`);
+          EOF
+        shell: bash
+      
+      - name: Test the build
+        working-directory: build
+        run: node app.js
+      
+      - name: Generate build summary
+        run: |
+          echo "## Build Summary 📦" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "- **OS**: ${{ matrix.os }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Node Version**: ${{ matrix.node-version }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Runner**: ${{ runner.os }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Status**: ✅ Success" >> $GITHUB_STEP_SUMMARY
+        shell: bash
+      
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-3bb22d8-${{ matrix.os }}-node${{ matrix.node-version }}
+          path: build/
+          retention-days: 7
+      
+      - name: Verify artifact creation
+        run: |
+          echo "✅ Artifact created: build-3bb22d8-${{ matrix.os }}-node${{ matrix.node-version }}"
+          echo "📁 Contents:"
+          ls -lah build/
+        shell: bash
+
+  summary:
+    name: Build Summary
+    needs: matrix-build
+    runs-on: ubuntu-latest
+    if: always()
+    
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: all-builds
+      
+      - name: Display build summary
+        run: |
+          echo "## All Matrix Builds Completed 🎉" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Artifacts Generated:" >> $GITHUB_STEP_SUMMARY
+          ls -R all-builds/ >> $GITHUB_STEP_SUMMARY
+      
+      - name: List all artifacts
+        run: |
+          echo "Downloaded artifacts:"
+          find all-builds -type f -name "*.json" -exec echo "  - {}" \;
+          echo ""
+          echo "Build information from each matrix variant:"
+          find all-builds -type f -name "build-info.json" -exec cat {} \;
